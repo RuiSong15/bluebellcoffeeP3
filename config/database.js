@@ -12,6 +12,11 @@
 require('dotenv').config();
 const { Sequelize } = require('sequelize');
 
+// Sequelize loads the PostgreSQL driver dynamically, which serverless bundlers
+// (Vercel) cannot detect. Requiring it explicitly and passing it as
+// `dialectModule` guarantees the driver is included in the deployment bundle.
+const pg = require('pg');
+
 const DATABASE_URL = process.env.DATABASE_URL;
 
 if (!DATABASE_URL) {
@@ -29,6 +34,7 @@ const connectionString = DATABASE_URL || 'postgres://missing:missing@localhost:5
 
 const sequelize = new Sequelize(connectionString, {
   dialect: 'postgres',
+  dialectModule: pg,
   logging: false,
   dialectOptions: isLocal || !DATABASE_URL ? {} : {
     ssl: { require: true, rejectUnauthorized: false }
