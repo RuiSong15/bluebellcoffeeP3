@@ -283,11 +283,19 @@ app.get('/api/drinks/:id', async (req, res, next) => {
 
 // GET /health — Confirm the app can reach the cloud database
 app.get('/health', async (req, res) => {
+  if (!sequelize.isConfigured) {
+    return res.status(503).json({
+      status: 'error',
+      database: 'not configured',
+      message: 'DATABASE_URL environment variable is not set on this deployment.'
+    });
+  }
   try {
     await sequelize.authenticate();
     const count = await Drink.count();
     res.json({ status: 'ok', database: 'connected', records: count });
   } catch (err) {
+    console.error('Health check failed:', err.message);
     res.status(503).json({ status: 'error', database: 'unreachable' });
   }
 });
