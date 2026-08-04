@@ -17,7 +17,20 @@
         <a href="/">Home</a>
         <a href="/drinks">Menu</a>
         <a href="/search">Search</a>
-        <a href="/drinks/add">+ Add Drink</a>
+        <% if (currentUser) { %>
+          <a href="/dashboard">Dashboard</a>
+          <% if (currentUser.role === 'admin') { %>
+            <a href="/admin/drinks/new">+ Add Drink</a>
+          <% } %>
+          <form method="POST" action="/logout" style="display:inline;">
+            <button type="submit"
+                    style="padding:8px 16px; background:rgba(255,255,255,0.16); border:1px solid rgba(255,255,255,0.35); color:white; border-radius:8px; font-size:14px; cursor:pointer;">
+              Log out (<%= currentUser.name %>)
+            </button>
+          </form>
+        <% } else { %>
+          <a href="/login">Log In</a>
+        <% } %>
       </nav>
     </div>
   </header>
