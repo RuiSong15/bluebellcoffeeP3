@@ -22,8 +22,8 @@ const FORCE = process.argv.includes('--force');
 const ACCOUNTS = [
   {
     name: 'Bluebell Admin',
-    email: process.env.SEED_ADMIN_EMAIL || 'admin@bluebell.coffee',
-    password: process.env.SEED_ADMIN_PASSWORD || 'abc123',
+    email: process.env.SEED_ADMIN_EMAIL || 'admin@abc.com',
+    password: process.env.SEED_ADMIN_PASSWORD || 'Admin123',
     role: 'admin'
   },
   {
