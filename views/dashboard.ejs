@@ -8,54 +8,71 @@
 </head>
 <body>
 
+  <% const isAdmin = currentUser.role === 'admin';
+     const isStaff = currentUser.role === 'staff' || isAdmin;
+     const roleChip = isAdmin ? 'hot-drinks' : (currentUser.role === 'staff' ? 'tea' : 'cold-drinks'); %>
+
   <h1>🫐 Bluebell Coffee</h1>
-  <h3>Staff Dashboard</h3>
+  <h3><%= isStaff ? 'Staff Dashboard' : 'My Account' %></h3>
 
   <%- include('partials/nav') %>
 
   <div style="background:white; padding:20px 24px; border-radius:12px; margin-bottom:20px;">
     <p style="font-size:15px;">
       Signed in as <strong><%= currentUser.name %></strong>
-      <span class="chip chip-<%= currentUser.role === 'admin' ? 'hot-drinks' : 'tea' %>" style="margin-left:8px;">
+      <span class="chip chip-<%= roleChip %>" style="margin-left:8px;">
         <%= currentUser.role %>
       </span>
     </p>
     <p style="font-size:13px; color:#6b7a8d; margin-top:8px;">
-      <% if (currentUser.role === 'admin') { %>
-        You have administrator access: you can add, edit, and remove menu records.
+      <% if (isAdmin) { %>
+        Administrator access: you can add, edit, and remove menu records.
+      <% } else if (currentUser.role === 'staff') { %>
+        Staff access: you can view the full menu statistics below. Changing menu
+        records requires an administrator account.
       <% } else { %>
-        You have viewer access: you can browse and search the menu. Adding, editing,
-        and removing records requires an administrator account.
+        Customer account: you can browse and search the menu. Menu management is
+        reserved for shop staff and administrators.
       <% } %>
     </p>
   </div>
 
   <div id="dashboard">
-    <p><strong><%= totalDrinks %></strong> records in the database</p>
+    <p><strong><%= totalDrinks %></strong> items on the menu</p>
     <p><strong><%= categories.length %></strong> categories</p>
   </div>
 
-  <table>
-    <tr><th>Category</th><th>Records</th><th>Average Price</th></tr>
-    <% categories.forEach(c => { %>
-      <tr>
-        <td><%= c.category %></td>
-        <td><%= c.count %></td>
-        <td>$<%= Number(c.avg_price).toFixed(2) %></td>
-      </tr>
-    <% }) %>
-  </table>
+  <% if (isStaff) { %>
+    <h3 style="margin-top:8px;">Category Breakdown</h3>
+    <table>
+      <tr><th>Category</th><th>Records</th><th>Average Price</th></tr>
+      <% categories.forEach(c => { %>
+        <tr>
+          <td><%= c.category %></td>
+          <td><%= c.count %></td>
+          <td>$<%= Number(c.avg_price).toFixed(2) %></td>
+        </tr>
+      <% }) %>
+    </table>
+  <% } else { %>
+    <div style="background:white; padding:20px 24px; border-radius:12px; margin-bottom:20px;">
+      <p style="font-size:14px; color:#46587a;">
+        Welcome to Bluebell Coffee! Browse the <a href="/drinks" style="color:#2e5090;">full menu</a>
+        or <a href="/search" style="color:#2e5090;">search</a> for your favourite drink.
+      </p>
+    </div>
+  <% } %>
 
-  <h3 style="margin-top:28px;">Most Recent Records</h3>
+  <h3 style="margin-top:28px;"><%= isStaff ? 'Most Recent Records' : 'Newest on the Menu' %></h3>
   <table>
-    <tr><th>ID</th><th>Name</th><th>Category</th><th>Price</th><% if (currentUser.role === 'admin') { %><th>Actions</th><% } %></tr>
+    <tr><th>ID</th><th>Name</th><th>Category</th><th>Price</th><% if (isAdmin) { %><th>Actions</th><% } %></tr>
     <% recent.forEach(d => { %>
       <tr>
         <td><%= d.id %></td>
         <td><strong><%= d.name %></strong></td>
         <td><%= d.category %></td>
         <td>$<%= d.price.toFixed(2) %></td>
-        <% if (currentUser.role === 'admin') { %>
+        <% if (isAdmin) { %>
           <td style="white-space:nowrap;">
             <a href="/admin/drinks/<%= d.id %>/edit"
                style="padding:4px 10px; background:#2e5090; color:white; border-radius:6px; text-decoration:none; font-size:12px;">Edit</a>

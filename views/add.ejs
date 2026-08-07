@@ -73,6 +73,11 @@
       <input type="number" name="popularity" step="1" min="0" value="<%= values.popularity || 0 %>" style="width:100%;"/>
     </label>
 
+    <label>Image URL <span style="font-weight:normal; font-size:12px; color:#8a97a8;">(optional)</span>
+      <input type="url" name="image_url" value="<%= values.image_url || '' %>" placeholder="https://example.com/latte.jpg" style="width:100%;"/>
+      <span style="font-size:12px; color:#8a97a8;">Leave empty to use the built-in illustration for this drink.</span>
+    </label>
+
     <label>Ingredients (comma-separated)
       <input type="text" name="ingredients" value="<%= values.ingredients || '' %>" placeholder="e.g. Espresso beans, Milk, Lavender syrup" style="width:100%;"/>
     </label>

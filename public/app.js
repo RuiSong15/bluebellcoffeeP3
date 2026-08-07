@@ -30,10 +30,12 @@ function groupIntoMenu(records) {
         maxPrice: r.price,
         popularity: r.popularity ?? (r.details ? r.details.popularity : 0),
         ingredients: r.ingredients || [],
+        imageUrl: r.image_url || null,
         orders: 0
       });
     }
     const m = map.get(r.name);
+    if (!m.imageUrl && r.image_url) m.imageUrl = r.image_url;
     m.minPrice = Math.min(m.minPrice, r.price);
     m.maxPrice = Math.max(m.maxPrice, r.price);
     m.popularity = Math.max(m.popularity, r.popularity ?? 0);
@@ -60,7 +62,7 @@ function renderCards(items) {
 
   container.innerHTML = items.map(item => `
     <div class="card">
-      <img src="/images/${slugify(item.name)}.svg" alt="${item.name}" loading="lazy"
+      <img src="${item.imageUrl || `/images/${slugify(item.name)}.svg`}" alt="${item.name}" loading="lazy"
            onerror="this.style.display='none'"/>
       <div class="card-body">
         <span class="chip chip-${slugify(item.category)}">${item.category}</span>

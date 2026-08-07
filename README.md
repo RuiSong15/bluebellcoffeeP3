@@ -38,7 +38,7 @@ Part 4 does not add new business features. It secures the routes and CRUD operat
 | name | VARCHAR(80), NOT NULL | Display name |
 | email | VARCHAR(120), NOT NULL, UNIQUE | Login identifier |
 | password_hash | VARCHAR(100), NOT NULL | bcrypt hash — never plaintext |
-| role | VARCHAR(20), NOT NULL, default `viewer` | `admin` or `viewer` (whitelist-validated) |
+| role | VARCHAR(20), NOT NULL, default `customer` | `admin`, `staff`, or `customer` (whitelist-validated) |
 | created_at | TIMESTAMP, NOT NULL, default now | Account creation time |
 
 The Sequelize model uses a `defaultScope` that **excludes `password_hash` from every ordinary query**, so a hash cannot leak through a JSON route or an EJS page by accident. Only the login route uses the `withPassword` scope.
@@ -51,14 +51,17 @@ Cookie settings: `httpOnly: true`, `sameSite: 'lax'`, `secure` in production, `m
 
 ### Role Model
 
-| Capability | Public | Viewer | Admin |
-|------------|--------|--------|-------|
-| View public menu and search | Yes | Yes | Yes |
-| Public JSON list endpoint | Yes | Yes | Yes |
-| Authenticated dashboard | No | Yes | Yes |
-| Create records | No | No | Yes |
-| Update records | No | No | Yes |
-| Delete records | No | No | Yes |
+| Capability | Public | Customer | Staff | Admin |
+|------------|--------|----------|-------|-------|
+| View public menu and search | Yes | Yes | Yes | Yes |
+| Public JSON list endpoint | Yes | Yes | Yes | Yes |
+| Authenticated account page | No | Yes | Yes | Yes |
+| Staff dashboard statistics | No | No | Yes | Yes |
+| Create records | No | No | No | Yes |
+| Update records | No | No | No | Yes |
+| Delete records | No | No | No | Yes |
+
+**Choosing a role at sign-up.** A visitor may register as a *customer* or as *staff*. Selecting staff requires the shared `STAFF_ACCESS_CODE`, so an outsider cannot grant themselves employee access simply by choosing a radio button. The role that is actually saved is decided in the route handler — the submitted value is validated against a whitelist and `admin` is never accepted. Administrator accounts exist only through the seed script.
 
 **Interface vs. security:** the Edit/Delete buttons are hidden from non-admins, but this is only cosmetic. The server still applies `requireAdmin` to every admin route, so typing the URL manually or sending a request from another client is still rejected with 403.
 
@@ -78,7 +81,9 @@ Cookie settings: `httpOnly: true`, `sameSite: 'lax'`, `secure` in production, `m
 | GET | `/health` | Public | Database connectivity check |
 | GET | `/login` | Public | Login form |
 | POST | `/login` | Public | Authenticate and create the session |
-| GET | `/dashboard` | **Authenticated** | Staff dashboard (viewer or admin) |
+| GET | `/register` | Public | Sign-up form |
+| POST | `/register` | Public | Create a customer account, or a staff account with the correct access code |
+| GET | `/dashboard` | **Authenticated** | Account page; shows menu statistics for staff and admin, a simpler view for customers |
 | GET | `/api/me` | **Authenticated** | Current session identity (JSON, no hash) |
 | POST | `/logout` | **Authenticated** | Destroy the session |
 | GET | `/admin/drinks/new` | **Admin** | Insert form |
@@ -120,7 +125,10 @@ Main table: **`drinks`** (521 imported records). Supporting tables: **`users`** 
 | customer | VARCHAR(50) | |
 | popularity | INTEGER | NOT NULL, ≥ 0, default 0 |
 | ingredients | JSONB | NOT NULL, default `[]` |
+| image_url | VARCHAR(500) | Optional; must start with `http://` or `https://` |
 | created_at | TIMESTAMP | NOT NULL, default now |
+
+`image_url` is optional. When an administrator supplies one, the menu pages and home-page cards show that image; when it is empty they fall back to the built-in SVG illustration matching the drink name. Helmet's Content-Security-Policy allows `https:` image sources for this reason, while still blocking external scripts and objects.
 
 ### JSON → Column Mapping
 
@@ -139,6 +147,7 @@ Main table: **`drinks`** (521 imported records). Supporting tables: **`users`** 
 npm install
 copy .env.example .env      # then fill in DATABASE_URL and SESSION_SECRET
 npm run seed                # one-time import of the 521 drink records
+npm run migrate             # add columns introduced after the first import (safe to re-run)
 npm run seed:users          # one-time creation of the admin and viewer accounts
 npm start                   # http://localhost:3000
 ```
@@ -149,6 +158,7 @@ npm start                   # http://localhost:3000
 |------|----------|---------|
 | `DATABASE_URL` | Yes | Neon connection string (use the **pooled** string on Vercel) |
 | `SESSION_SECRET` | Yes | Signs the session cookie; long random value, never committed |
+| `STAFF_ACCESS_CODE` | Yes | Shared code required to self-register as staff |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Optional | Credentials used by the user seed script |
 | `SEED_VIEWER_EMAIL` / `SEED_VIEWER_PASSWORD` | Optional | Credentials used by the user seed script |
 | `PORT` | Optional | Local port (defaults to 3000) |
@@ -164,17 +174,29 @@ Created by `npm run seed:users`. Passwords are stored only as bcrypt hashes.
 
 | Role | Email | Capability |
 |------|-------|------------|
-| admin | `admin@bluebell.coffee` | Full CRUD access |
-| viewer | `viewer@bluebell.coffee` | Dashboard and public pages only |
+| admin | `admin@abc.com` | Full CRUD access |
+| staff | `staff@abc.com` | Staff dashboard with menu statistics; no CRUD |
+| customer | `customer@abc.com` | Personal account page and public pages only |
 
 Demo passwords are intentionally simple for the in-class walkthrough. Set `SEED_ADMIN_PASSWORD` / `SEED_VIEWER_PASSWORD` in `.env` and run `npm run seed:users -- --force` to replace them with strong values.
 
-A public registration page is intentionally **not** provided — accounts are created through the seed script, as permitted by the specification.
+### Self-Registration
+
+`/register` lets a visitor create their own account and choose between two account types:
+
+- **Customer** — created immediately with the `customer` role.
+- **Staff** — requires the shared staff access code from `STAFF_ACCESS_CODE`. Without the correct code the request is rejected and no account is created.
+
+Safeguards:
+
+- The final role is computed **on the server**. The submitted `accountType` is checked against a whitelist of `customer` / `staff`; `admin` is rejected outright, so nobody can register themselves as an administrator.
+- The staff code lives in an environment variable and is never committed. The form field that reveals it is a convenience only — the server re-checks the code on every request.
+- Passwords are hashed with bcrypt before reaching the database, and duplicate emails produce a normal validation message.
 
 ### Testing
 
 - `npm run check` — database connection diagnostic
-- `node scripts/test-security.js` — 53 automated security checks (Helmet headers, bcrypt, public/authenticated/admin route access, invalid login, role-escalation attempt, logout, error handling) using an in-memory PostgreSQL
+- `node scripts/test-security.js` — 81 automated security checks (Helmet headers, bcrypt, public/authenticated/admin route access, invalid login, role-escalation attempt, logout, error handling) using an in-memory PostgreSQL
 - Manual: log out and try `/dashboard`; log in as viewer and try `/admin/drinks/new`; log in as admin and create/update/delete a test record, then verify it in pgAdmin
 
 ---
@@ -200,7 +222,7 @@ Note: `pg` is required explicitly and passed as `dialectModule` in `config/datab
 ## Known Limitations
 
 - Single main business table; ingredients are not normalized into a separate table.
-- Only two roles (`admin`, `viewer`); no per-record ownership.
+- Three roles (`admin`, `staff`, `customer`); no per-record ownership. Promotion to `admin` is a manual database change.
 - No password reset or account self-registration flow (out of scope for Part 4).
 - Success messages are passed via query string rather than flash sessions.
 

@@ -1,6 +1,7 @@
 // Part 4 security test harness — in-memory Postgres + MemoryStore sessions
 process.env.DATABASE_URL = '';                 // force MemoryStore for the test
 process.env.SESSION_SECRET = 'test-secret-for-local-verification-only';
+process.env.STAFF_ACCESS_CODE = 'test-staff-code';
 const path = require('path');
 const { newDb } = require('pg-mem');
 const { Sequelize } = require('sequelize');
@@ -59,7 +60,9 @@ async function main() {
 
   await User.create({ name:'Bluebell Admin', email:'admin@bluebell.coffee', role:'admin',
     password_hash: await User.hashPassword('AdminPass123!') });
-  await User.create({ name:'Bluebell Viewer', email:'viewer@bluebell.coffee', role:'viewer',
+  await User.create({ name:'Bluebell Staff', email:'staff@bluebell.coffee', role:'staff',
+    password_hash: await User.hashPassword('StaffPass123!') });
+  await User.create({ name:'Bluebell Viewer', email:'viewer@bluebell.coffee', role:'customer',
     password_hash: await User.hashPassword('ViewerPass123!') });
 
   const server = app.listen(4711);
@@ -136,7 +139,7 @@ async function main() {
   const spoof = jar();
   await req('POST', '/login', { body:{ email:'viewer@bluebell.coffee', password:'ViewerPass123!', role:'admin' }, cookie:spoof });
   r = await req('GET', '/api/me', { cookie:spoof });
-  check('Submitted role=admin is ignored', JSON.parse(r.text).user.role === 'viewer');
+  check('Submitted role=admin is ignored', JSON.parse(r.text).user.role === 'customer');
 
   console.log('\n--- 8. Admin login and protected CRUD ---');
   const admin = jar();
@@ -182,6 +185,86 @@ async function main() {
   r = await req('GET', '/admin/drinks/99999/edit', { cookie:adm2 });
   check('Missing record returns 404', r.status === 404);
   check('No stack trace leaked', !r.text.includes('at Object.') && !r.text.includes('node_modules'));
+
+
+  console.log('\n--- 11. Registration (new in this build) ---');
+  r = await req('GET', '/register');
+  check('GET /register is public', r.status === 200 && r.text.includes('Create Account'));
+  const reg = jar();
+  r = await req('POST', '/register', { body:{ name:'', email:'bad', password:'123', confirm:'999' }, cookie:reg });
+  check('Invalid registration returns 400 with errors', r.status === 400 && r.text.includes('Please fix'));
+  r = await req('POST', '/register', { body:{ name:'Test Person', email:'newbie@bluebell.coffee', password:'abc123', confirm:'abc123' }, cookie:reg });
+  check('Valid registration succeeds and logs in', r.status === 302 && r.loc === '/dashboard', `(${r.status} ${r.loc})`);
+  const newUser = await User.scope('withPassword').findOne({ where:{ email:'newbie@bluebell.coffee' } });
+  check('New account stored with bcrypt hash', !!newUser && newUser.password_hash.startsWith('$2'));
+  check('New account role is customer, not admin', newUser.role === 'customer');
+  r = await req('GET', '/api/me', { cookie:reg });
+  check('Session role for new user is customer', JSON.parse(r.text).user.role === 'customer');
+  r = await req('GET', '/admin/drinks/new', { cookie:reg });
+  check('New self-registered user cannot reach admin routes', r.status === 403);
+
+  console.log('\n--- 12. Role escalation via the registration form ---');
+  const evil = jar();
+  r = await req('POST', '/register', { body:{ name:'Evil', email:'evil@bluebell.coffee', password:'abc123', confirm:'abc123', role:'admin' }, cookie:evil });
+  const evilUser = await User.findOne({ where:{ email:'evil@bluebell.coffee' } });
+  check('Submitted role=admin is ignored at registration', evilUser.role === 'customer');
+  r = await req('POST', '/admin/drinks', { body:{ name:'X', category:'Tea', price:'1', quantity:'1', order_type:'Takeout' }, cookie:evil });
+  check('That account still gets 403 on admin create', r.status === 403);
+
+  console.log('\n--- 13. Duplicate email ---');
+  r = await req('POST', '/register', { body:{ name:'Copy', email:'newbie@bluebell.coffee', password:'abc123', confirm:'abc123' }, cookie:jar() });
+  check('Duplicate email rejected with 400', r.status === 400 && r.text.includes('already exists'));
+
+  console.log('\n--- 14. Optional image URL ---');
+  const adm3 = jar();
+  await req('POST', '/login', { body:{ email:'admin@bluebell.coffee', password:'AdminPass123!' }, cookie:adm3 });
+  r = await req('POST', '/admin/drinks', { body:{ name:'Photo Latte', category:'Hot Drinks', size:'Medium', price:'4.5', quantity:'1', order_type:'Takeout', image_url:'not-a-url' }, cookie:adm3 });
+  check('Invalid image URL rejected with 400', r.status === 400 && r.text.includes('Image URL'));
+  r = await req('POST', '/admin/drinks', { body:{ name:'Photo Latte', category:'Hot Drinks', size:'Medium', price:'4.5', quantity:'1', order_type:'Takeout', image_url:'https://example.com/latte.jpg' }, cookie:adm3 });
+  check('Valid image URL accepted', r.status === 302);
+  const photo = await Drink.findOne({ where:{ name:'Photo Latte' } });
+  check('image_url saved to the database', photo && photo.image_url === 'https://example.com/latte.jpg');
+  r = await req('GET', '/drinks', { cookie:adm3 });
+  check('Menu page renders the external image', r.text.includes('https://example.com/latte.jpg'));
+  await photo.destroy();
+  r = await req('GET', '/');
+  check('CSP allows https images', /img-src[^;]*https:/.test(r.headers.get('content-security-policy')||''));
+
+
+  console.log('\n--- 15. Account type selection at registration ---');
+  const c1 = jar();
+  r = await req('POST', '/register', { body:{ name:'Cust A', email:'custa@bluebell.coffee', password:'abc123', confirm:'abc123', accountType:'customer' }, cookie:c1 });
+  check('Customer sign-up succeeds', r.status === 302);
+  check('Customer role saved', (await User.findOne({where:{email:'custa@bluebell.coffee'}})).role === 'customer');
+
+  const s1 = jar();
+  r = await req('POST', '/register', { body:{ name:'Fake Staff', email:'fake@bluebell.coffee', password:'abc123', confirm:'abc123', accountType:'staff' }, cookie:s1 });
+  check('Staff sign-up without a code is rejected (400)', r.status === 400 && r.text.includes('staff access code is required'));
+  check('No account created without the code', !(await User.findOne({where:{email:'fake@bluebell.coffee'}})));
+
+  const s2 = jar();
+  r = await req('POST', '/register', { body:{ name:'Wrong Code', email:'wrong@bluebell.coffee', password:'abc123', confirm:'abc123', accountType:'staff', staffCode:'guessing' }, cookie:s2 });
+  check('Staff sign-up with a wrong code is rejected', r.status === 400 && r.text.includes('not correct'));
+  check('No account created with a wrong code', !(await User.findOne({where:{email:'wrong@bluebell.coffee'}})));
+
+  const s3 = jar();
+  r = await req('POST', '/register', { body:{ name:'Real Staff', email:'reals@bluebell.coffee', password:'abc123', confirm:'abc123', accountType:'staff', staffCode:'test-staff-code' }, cookie:s3 });
+  check('Staff sign-up with the correct code succeeds', r.status === 302);
+  check('Staff role saved', (await User.findOne({where:{email:'reals@bluebell.coffee'}})).role === 'staff');
+  r = await req('GET', '/admin/drinks/new', { cookie:s3 });
+  check('Staff still cannot reach admin CRUD (403)', r.status === 403);
+  r = await req('GET', '/dashboard', { cookie:s3 });
+  check('Staff sees the staff dashboard', r.status === 200 && r.text.includes('Category Breakdown'));
+
+  const c2 = jar();
+  await req('POST', '/register', { body:{ name:'Cust B', email:'custb@bluebell.coffee', password:'abc123', confirm:'abc123', accountType:'customer' }, cookie:c2 });
+  r = await req('GET', '/dashboard', { cookie:c2 });
+  check('Customer sees the customer view, not staff stats', r.status === 200 && !r.text.includes('Category Breakdown'));
+
+  const bogus = jar();
+  r = await req('POST', '/register', { body:{ name:'Bogus', email:'bogus@bluebell.coffee', password:'abc123', confirm:'abc123', accountType:'admin' }, cookie:bogus });
+  check('accountType=admin is rejected outright', r.status === 400);
+  check('No admin account created via the form', !(await User.findOne({where:{email:'bogus@bluebell.coffee'}})));
 
   console.log(`\n==================  ${pass} passed, ${fail} failed  ==================\n`);
   server.close();

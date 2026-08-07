@@ -14,7 +14,12 @@ const { DataTypes } = require('sequelize');
 const bcrypt = require('bcryptjs');
 const sequelize = require('../config/database');
 
-const ROLES = ['admin', 'viewer'];
+// Role model:
+//   customer – self-registered member of the public; authenticated only
+//   staff    – shop employee; needs the staff access code to self-register
+//   admin    – manager; the only role allowed to change menu data.
+//              Created by the seed script; never self-assignable.
+const ROLES = ['admin', 'staff', 'customer'];
 
 const User = sequelize.define('User', {
   id: {
@@ -43,9 +48,9 @@ const User = sequelize.define('User', {
   role: {
     type: DataTypes.STRING(20),
     allowNull: false,
-    defaultValue: 'viewer',
+    defaultValue: 'customer',
     validate: {
-      isIn: { args: [ROLES], msg: 'Role must be admin or viewer.' }
+      isIn: { args: [ROLES], msg: 'Role must be admin, staff, or customer.' }
     }
   },
   created_at: {

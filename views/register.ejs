@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Create Account – Bluebell Coffee</title>
+  <link rel="stylesheet" href="/style.css"/>
+</head>
+<body>
+
+  <h1>🫐 Bluebell Coffee</h1>
+  <h3>Create an Account</h3>
+
+  <%- include('partials/nav') %>
+
+  <% if (errors.length > 0) { %>
+    <div style="background:#fdecea; border:1px solid #e08585; color:#8a2020; padding:12px 16px; border-radius:8px; margin-bottom:16px;">
+      <strong>Please fix the following:</strong>
+      <ul style="margin:8px 0 0 20px;">
+        <% errors.forEach(e => { %><li><%= e %></li><% }) %>
+      </ul>
+    </div>
+  <% } %>
+
+  <form method="POST" action="/register" style="display:grid; gap:14px; max-width:460px; background:white; padding:24px; border-radius:12px;">
+
+    <fieldset style="border:1px solid #dbe3ef; border-radius:10px; padding:14px;">
+      <legend style="font-size:14px; color:#1a2d4a; padding:0 6px;">Account type *</legend>
+
+      <label style="display:flex; gap:10px; align-items:flex-start; margin-bottom:10px; font-weight:normal;">
+        <input type="radio" name="accountType" value="customer" id="typeCustomer"
+               <%= values.accountType === 'staff' ? '' : 'checked' %> style="margin-top:4px; flex:none; width:auto;"/>
+        <span>
+          <strong>Customer</strong><br/>
+          <span style="font-size:12px; color:#8a97a8;">Browse the menu and view your account page.</span>
+        </span>
+      </label>
+
+      <label style="display:flex; gap:10px; align-items:flex-start; font-weight:normal;">
+        <input type="radio" name="accountType" value="staff" id="typeStaff"
+               <%= values.accountType === 'staff' ? 'checked' : '' %> style="margin-top:4px; flex:none; width:auto;"/>
+        <span>
+          <strong>Staff</strong><br/>
+          <span style="font-size:12px; color:#8a97a8;">Shop employee. Requires the staff access code from your manager.</span>
+        </span>
+      </label>
+    </fieldset>
+
+    <div id="staffCodeBlock" style="<%= values.accountType === 'staff' ? '' : 'display:none;' %>">
+      <label>Staff Access Code *
+        <input type="password" name="staffCode" autocomplete="off" style="width:100%;"/>
+        <span style="font-size:12px; color:#8a97a8;">Ask a manager for the current code.</span>
+      </label>
+    </div>
+
+    <label>Full Name *
+      <input type="text" name="name" value="<%= values.name || '' %>" required maxlength="80" style="width:100%;"/>
+    </label>
+
+    <label>Email *
+      <input type="email" name="email" value="<%= values.email || '' %>" required autocomplete="username" style="width:100%;"/>
+    </label>
+
+    <label>Password * <span style="font-weight:normal; font-size:12px; color:#8a97a8;">(at least 6 characters)</span>
+      <input type="password" name="password" required minlength="6" autocomplete="new-password" style="width:100%;"/>
+    </label>
+
+    <label>Confirm Password *
+      <input type="password" name="confirm" required minlength="6" autocomplete="new-password" style="width:100%;"/>
+    </label>
+
+    <button type="submit" style="padding:12px; background:#2e5090; color:white; border:none; border-radius:8px; font-size:15px; cursor:pointer;">
+      Create Account
+    </button>
+  </form>
+
+  <div style="margin-top:16px; max-width:460px; background:#eef2f9; border-left:4px solid #6b9bd2; padding:12px 16px; border-radius:6px;">
+    <p style="font-size:13px; color:#46587a;">
+      Neither account type can change menu data. Adding, editing, and removing
+      menu records requires an <strong>administrator</strong> account, which can only be
+      assigned by an existing administrator — it is never available at sign-up.
+    </p>
+  </div>
+
+  <p style="margin-top:14px; font-size:13px; color:#6b7a8d;">
+    Already have an account? <a href="/login" style="color:#2e5090;">Log in here</a>.
+  </p>
+
+  <script src="/register.js"></script>
+
+</body>
+</html>

@@ -96,6 +96,21 @@ const Drink = sequelize.define('Drink', {
     allowNull: false,
     defaultValue: []
   },
+  // Optional external image. When empty, the views fall back to the built-in
+  // SVG illustration that matches the drink name.
+  image_url: {
+    type: DataTypes.STRING(500),
+    allowNull: true,
+    validate: {
+      isHttpUrl(value) {
+        // Optional field: skip validation when nothing was provided
+        if (value === null || value === undefined || value === '') return;
+        if (!/^https?:\/\/.+/i.test(value)) {
+          throw new Error('Image URL must start with http:// or https://');
+        }
+      }
+    }
+  },
   created_at: {
     type: DataTypes.DATE,
     allowNull: false,

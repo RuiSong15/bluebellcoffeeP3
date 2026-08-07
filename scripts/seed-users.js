@@ -27,10 +27,16 @@ const ACCOUNTS = [
     role: 'admin'
   },
   {
-    name: 'Bluebell Viewer',
-    email: process.env.SEED_VIEWER_EMAIL || 'viewer@bluebell.coffee',
-    password: process.env.SEED_VIEWER_PASSWORD || 'abc123',
-    role: 'viewer'
+    name: 'Bluebell Staff',
+    email: process.env.SEED_STAFF_EMAIL || 'staff@abc.com',
+    password: process.env.SEED_STAFF_PASSWORD || 'Admin123',
+    role: 'staff'
+  },
+  {
+    name: 'Bluebell Customer',
+    email: process.env.SEED_VIEWER_EMAIL || 'customer@abc.com',
+    password: process.env.SEED_VIEWER_PASSWORD || 'Admin123',
+    role: 'customer'
   }
 ];
 

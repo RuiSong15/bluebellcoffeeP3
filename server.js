@@ -43,7 +43,9 @@ app.use(helmet({
       // Inline styles are used inside the EJS templates from Part 3
       styleSrc:   ["'self'", "'unsafe-inline'"],
       scriptSrc:  ["'self'"],
-      imgSrc:     ["'self'", 'data:'],
+      // https: allows the optional external menu images entered by admins;
+      // it still blocks plain http and any script/object source.
+      imgSrc:     ["'self'", 'data:', 'https:'],
       objectSrc:  ["'none'"],
       frameAncestors: ["'none'"]
     }
@@ -77,11 +79,17 @@ function validateDrinkForm(body) {
     customer:   (body.customer || '').trim(),
     sku:        (body.sku || '').trim(),
     popularity: (body.popularity || '0').toString().trim(),
-    ingredients:(body.ingredients || '').trim()
+    ingredients:(body.ingredients || '').trim(),
+    image_url:  (body.image_url || '').trim()
   };
 
   if (!values.name) errors.push('Drink name is required.');
   if (!values.category) errors.push('Category is required.');
+
+  // Optional image URL — must be a well-formed http(s) address if provided
+  if (values.image_url && !/^https?:\/\/[^\s]+$/i.test(values.image_url)) {
+    errors.push('Image URL must be a valid address starting with http:// or https://');
+  }
 
   const price = parseFloat(values.price);
   if (values.price === '' || isNaN(price)) errors.push('Price must be a number.');
@@ -118,7 +126,8 @@ function buildRow(v) {
     popularity: v.popularity,
     ingredients: v.values.ingredients
       ? v.values.ingredients.split(',').map(s => s.trim()).filter(Boolean)
-      : []
+      : [],
+    image_url: v.values.image_url || null
   };
 }
 
@@ -179,8 +188,99 @@ app.post('/search', async (req, res, next) => {
 });
 
 // ============================================
-// AUTHENTICATION ROUTES (login / logout)
+// AUTHENTICATION ROUTES (register / login / logout)
 // ============================================
+
+// GET /register — Public sign-up form
+app.get('/register', redirectIfLoggedIn, (req, res) => {
+  res.render('register', { errors: [], values: {} });
+});
+
+// POST /register — Create a new account
+//
+// Security notes:
+//  - A visitor may choose "customer" or "staff", but NEVER "admin".
+//  - Choosing "staff" requires the shared staff access code, which is kept in
+//    an environment variable. Without it the account is rejected, so nobody can
+//    grant themselves employee access just by picking a radio button.
+//  - The role that is finally saved is decided here on the server; the raw
+//    request body is never trusted.
+//  - The password is hashed with bcrypt before it reaches the database.
+app.post('/register', redirectIfLoggedIn, async (req, res, next) => {
+  const values = {
+    name:         (req.body.name || '').trim(),
+    email:        (req.body.email || '').trim().toLowerCase(),
+    accountType:  (req.body.accountType || 'customer').trim()
+  };
+  const password   = req.body.password || '';
+  const confirm    = req.body.confirm  || '';
+  const staffCode  = (req.body.staffCode || '').trim();
+  const errors = [];
+
+  try {
+    if (!values.name) errors.push('Full name is required.');
+    if (!values.email) errors.push('Email is required.');
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) errors.push('Please enter a valid email address.');
+
+    if (!password) errors.push('Password is required.');
+    else if (password.length < 6) errors.push('Password must be at least 6 characters long.');
+    if (password !== confirm) errors.push('The two passwords do not match.');
+
+    // Only these two options may be chosen by a visitor
+    if (!['customer', 'staff'].includes(values.accountType)) {
+      errors.push('Please choose either Customer or Staff.');
+    }
+
+    // Staff accounts must prove they belong to the shop
+    let resolvedRole = 'customer';
+    if (values.accountType === 'staff') {
+      const expected = process.env.STAFF_ACCESS_CODE;
+      if (!expected) {
+        errors.push('Staff registration is currently unavailable. Please contact a manager.');
+      } else if (!staffCode) {
+        errors.push('A staff access code is required to register as an employee.');
+      } else if (staffCode !== expected) {
+        errors.push('The staff access code is not correct.');
+      } else {
+        resolvedRole = 'staff';
+      }
+    }
+
+    if (errors.length === 0) {
+      const existing = await User.findOne({ where: { email: values.email } });
+      if (existing) errors.push('An account with that email already exists.');
+    }
+
+    if (errors.length > 0) {
+      return res.status(400).render('register', { errors, values });
+    }
+
+    const password_hash = await User.hashPassword(password);
+    const user = await User.create({
+      name: values.name,
+      email: values.email,
+      password_hash,
+      role: resolvedRole      // decided on the server; 'admin' is never possible here
+    });
+
+    // Log the new user straight in
+    req.session.regenerate(err => {
+      if (err) return next(err);
+      req.session.user = { id: user.id, name: user.name, role: user.role };
+      req.session.save(saveErr => {
+        if (saveErr) return next(saveErr);
+        res.redirect('/dashboard');
+      });
+    });
+  } catch (err) {
+    if (err.name === 'SequelizeUniqueConstraintError') {
+      return res.status(400).render('register', {
+        errors: ['An account with that email already exists.'], values
+      });
+    }
+    next(err);
+  }
+});
 
 // GET /login — Public login form
 app.get('/login', redirectIfLoggedIn, (req, res) => {

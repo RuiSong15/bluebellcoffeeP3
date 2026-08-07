@@ -53,7 +53,7 @@
       <% results.forEach(drink => { %>
       <tr>
         <td><%= drink.order_id %></td>
-        <td><img class="thumb" src="/images/<%= slugify(drink.name) %>.svg" alt="" onerror="this.style.display='none'"/></td>
+        <td><img class="thumb" src="<%= drink.image_url || ('/images/' + slugify(drink.name) + '.svg') %>" alt="" onerror="this.style.display='none'"/></td>
         <td><strong><%= drink.name %></strong></td>
         <td><%= drink.category %></td>
         <td><%= drink.size %></td>
